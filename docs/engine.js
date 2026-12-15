@@ -1,20 +1,18 @@
 // docs/engine.js
 // Flask 版 app/app.py と同じ処理を、ブラウザの中だけで行う（GitHub Pages 用の静的版）。
 //   api.risk(cat)               天候別の危険な道路区間
-//   api.routes(origin, dest, cat)  最短・バランス・安全優先の3候補（ダイクストラ法）
+//   api.routes(origin, dest, cat)  パレート最適な候補ルート（最大4本）とおすすめ（app/pareto.py と同じ）
 //   api.geocode(q)              地名・住所の検索（Photon + 国土地理院）
 //   api.reverse(lat, lon)       座標 → 町名（国土地理院）
-//   api.weatherNow()            今の福井市の天気から天候区分を判定（Open-Meteo）
+//   api.weatherNow(lat, lon)    今の天気から天候区分を判定（app/weather_now.py と同じ）
 // 返す値の形は Flask 版の /api/... と同じにしてある。
 
 const CATS = ["clear", "rain", "snow"];
 const RISK_COL = { clear: "rc", rain: "rr", snow: "rs" };
 const PENALTY_M = 1000;                 // 危険度1あたりの遠回り許容量（m）
-const PROFILES = [                      // [id, 表示名, α]
-  ["fast", "最短", 0.0],
-  ["balance", "バランス", 0.2],
-  ["safe", "安全優先", 2.0],
-];
+const TIE = 0.01;                       // 長さがほぼ同じ道なら速いほうを選ぶための、ごく小さな所要時間の重み
+const ALPHAS = [0, 0.1, 0.2, 0.3, 0.5, 1, 2, 3, 5, 8, 12, 20];   // 発展プラン：α を何段階も変える
+const MAX_SHOWN = 4;
 const LEVELS = [[1.0, 3], [0.45, 2], [0.0, 1]];   // [しきい値, レベル]
 const MAX_SNAP_M = 400;
 
@@ -32,11 +30,11 @@ export async function load(url = "data/graph.json") {
   for (let e = 0; e < m; e++) idx[fill[E.u[e]]++] = e;
   ADJ = { start, idx };
   G = { ...d, n, m, risk: {} };
-  for (const c of CATS) G.risk[c] = Float64Array.from(E[RISK_COL[c]], x => x / 1000);
+  for (const c of CATS) G.risk[c] = Float64Array.from(E[RISK_COL[c]], x => x / 1e6);
   return G.bounds;
 }
 
-export const bounds = () => G.bounds;
+
 
 function levelOf(r) {
   if (r <= 0) return 0;
@@ -102,7 +100,7 @@ class Heap {
 function dijkstra(s, t, risk, alpha) {
   const dist = new Float64Array(G.n).fill(Infinity), via = new Int32Array(G.n).fill(-1);
   const done = new Uint8Array(G.n), heap = new Heap();
-  const { start, idx } = ADJ, V = G.edges.v, L = G.edges.len;
+  const { start, idx } = ADJ, V = G.edges.v, L = G.edges.len, TT = G.edges.tt;
   dist[s] = 0; heap.push(0, s);
   while (heap.size) {
     const u = heap.pop();
@@ -111,7 +109,7 @@ function dijkstra(s, t, risk, alpha) {
     if (u === t) break;
     for (let j = start[u]; j < start[u + 1]; j++) {
       const e = idx[j], v = V[e];
-      const nd = dist[u] + L[e] / 10 + alpha * PENALTY_M * risk[e];
+      const nd = dist[u] + L[e] / 100 + alpha * PENALTY_M * risk[e] + TIE * TT[e] / 100;
       if (nd < dist[v]) { dist[v] = nd; via[v] = e; heap.push(nd, v); }
     }
   }
@@ -127,17 +125,54 @@ function summarize(path, cat) {
   const spots = [];
   for (const e of path) {
     const c = edgeCoords(e), r = risk[e];
-    length += E.len[e] / 10; ttime += E.tt[e] / 10; total += r;
+    length += E.len[e] / 100; ttime += E.tt[e] / 100; total += r;
     const lv = levelOf(r);
     if (lv >= 2) spots.push({ at: c[c.length >> 1], level: lv, n: E.n[e] });
     coords = coords.concat(c);
   }
   const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d;
   return { coords, distance_km: round(length / 1000, 2), duration_min: round(ttime / 60, 1),
-           risk: round(total, 2), spots };
+           risk: round(total, 2), spots, _t: ttime, _r: total };
+}
+
+// ---------- パレート最適化（app/pareto.py と同じ処理） ----------
+const dominated = (r, others) => others.some(o =>
+  o._t <= r._t && o._r <= r._r && (o._t < r._t || o._r < r._r));
+
+function pareto(routes) {
+  return routes.filter(r => !dominated(r, routes)).sort((a, b) => a._t - b._t || a._r - b._r);
+}
+
+function pick(front) {
+  if (front.length <= MAX_SHOWN) return front;
+  const first = front[0], last = front[front.length - 1];
+  const dt = (last._t - first._t) || 1, dr = (first._r - last._r) || 1;
+  const gain = r => 1 - (r._t - first._t) / dt - (r._r - last._r) / dr;
+  const middle = front.slice(1, -1).sort((a, b) => gain(b) - gain(a)).slice(0, MAX_SHOWN - 2);
+  return [first, ...middle, last].sort((a, b) => a._t - b._t);
+}
+
+function recommend(routes) {
+  const base = routes[0], limit = Math.max(3, base.duration_min * 0.2);
+  return routes.filter(r => r.duration_min - base.duration_min <= limit)
+               .sort((a, b) => a._r - b._r || a._t - b._t)[0];
+}
+
+function finalize(front) {
+  const base = front[0], rec = recommend(front);
+  front.forEach((r, i) => {
+    r.id = `r${i}`;
+    r.label = i === 0 ? "最速" : i === front.length - 1 ? "最も安全" : "バランス";
+    r.extra_min = Math.round((r.duration_min - base.duration_min) * 10) / 10;
+    r.risk_cut_pct = base._r > 0 ? Math.round(100 * (1 - r._r / base._r)) : 0;
+  });
+  if (front.length === 1) front[0].label = "最速・最も安全";
+  for (const r of front) { delete r._t; delete r._r; }
+  return { routes: front, recommended: rec.id };
 }
 
 export const api = {
+  load,
   async risk(cat) {
     const risk = G.risk[cat], seen = new Set(), segments = [];
     for (let e = 0; e < G.m; e++) {
@@ -154,24 +189,18 @@ export const api = {
 
   async routes(origin, dest, cat) {
     const [s, ds] = snap(...origin), [t, dt] = snap(...dest);
-    if (ds > MAX_SNAP_M || dt > MAX_SNAP_M) throw new Error("福井市の道路網の範囲外です。福井市内の地点を選んでください");
+    if (ds > MAX_SNAP_M || dt > MAX_SNAP_M) throw new Error("福井市の外です。福井市内の地点を選んでください");
     if (s === t) throw new Error("出発地と目的地が近すぎます");
-    const out = [];
-    for (const [id, label, alpha] of PROFILES) {
+    const cands = [], seen = new Set();
+    for (const alpha of ALPHAS) {
       const path = dijkstra(s, t, G.risk[cat], alpha);
       if (!path) throw new Error("経路が見つかりません。地点を少しずらしてください");
       const key = path.join(",");
-      const same = out.find(o => o.key === key);
-      if (same) { same.labels.push(label); continue; }   // 同じ道になった候補はまとめる
-      out.push({ key, id, labels: [label], ...summarize(path, cat) });
+      if (seen.has(key)) continue;          // 同じ道になった候補は1つにする
+      seen.add(key);
+      cands.push(summarize(path, cat));
     }
-    const base = out[0];
-    for (const r of out) {
-      delete r.key;
-      r.extra_min = Math.round((r.duration_min - base.duration_min) * 10) / 10;
-      r.risk_cut_pct = base.risk > 0 ? Math.round(100 * (1 - r.risk / base.risk)) : 0;
-    }
-    return { routes: out };
+    return finalize(pick(pareto(cands)));
   },
 
   async geocode(q) {
@@ -179,7 +208,7 @@ export const api = {
     const inB = (lat, lon) => S - m <= lat && lat <= N + m && W - m <= lon && lon <= E + m;
     const results = [];
     const photon = fetch(`https://photon.komoot.io/api/?${new URLSearchParams({
-      q, limit: 10, lat: (S + N) / 2, lon: (W + E) / 2, bbox: `${W},${S},${E},${N}` })}`)
+      q, limit: 10, lang: "default", lat: (S + N) / 2, lon: (W + E) / 2, bbox: `${W},${S},${E},${N}` })}`)
       .then(r => r.json()).then(j => j.features.map(f => {
         const p = f.properties, [lon, lat] = f.geometry.coordinates;
         const sub = [p.city, p.locality || p.district, p.name ? p.street : null].filter(Boolean).join(" ");
@@ -210,15 +239,18 @@ export const api = {
     return { name: `${lat.toFixed(4)}, ${lon.toFixed(4)}` };
   },
 
-  async weatherNow() {
+  // app/weather_now.py と同じ判定
+  async weatherNow(lat = 36.06, lon = 136.22) {
     const j = await fetch("https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({
-      latitude: 36.06, longitude: 136.22, timezone: "Asia/Tokyo",
-      current: "weather_code,precipitation,snowfall,snow_depth,temperature_2m" })).then(r => r.json());
-    const cur = j.current, code = cur.weather_code, depth = cur.snow_depth || 0;
-    const snowy = [71, 73, 75, 77, 85, 86].includes(code) || cur.snowfall > 0 || depth >= 0.01;
-    const rainy = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(code) || cur.precipitation > 0;
-    const cat = snowy ? "snow" : rainy ? "rain" : "clear";
-    const reason = depth >= 0.01 ? "積雪あり" : snowy ? "雪" : rainy ? "雨" : "降水なし";
-    return { cat, reason, temp: cur.temperature_2m, time: cur.time };
+      latitude: lat, longitude: lon, timezone: "Asia/Tokyo", forecast_days: 1,
+      current: "weather_code,temperature_2m,precipitation,snowfall", hourly: "snow_depth" }))
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    const cur = j.current, code = cur.weather_code;
+    const depth = Math.max(0, ...j.hourly.snow_depth.map(d => d || 0));   // 今日の最大積雪（m）
+    const snowy = [71, 73, 75, 77, 85, 86].includes(code) || (cur.snowfall || 0) > 0 || depth >= 0.01;
+    const rainy = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99].includes(code)
+                  || (cur.precipitation || 0) >= 0.5;
+    return { cat: snowy ? "snow" : rainy ? "rain" : "clear", weather_code: code,
+             temp_c: cur.temperature_2m, snow_depth_cm: Math.round(depth * 100) };
   },
 };

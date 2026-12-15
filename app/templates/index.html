@@ -2,457 +2,114 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#ffffff">
   <title>福井 雪道セーフルート</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>❄</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b57d0'/><path d='M9 23c4-1 5-6 7-9s4-5 7-5' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/></svg>">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="static/style.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <style>
-    :root {
-      --ink: #1d2733; --sub: #5f6b7a; --line: #dfe4ea; --bg: #f5f7f9;
-      --accent: #1a73e8; --safe: #188038; --fast: #5f6b7a;
-      --lv1: #f6b26b; --lv2: #e8590c; --lv3: #b0001e;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif;
-           color: var(--ink); display: flex; height: 100vh; }
-    #panel { width: 380px; flex: none; overflow-y: auto; border-right: 1px solid var(--line);
-             display: flex; flex-direction: column; }
-    #map { flex: 1; }
-    header { padding: 14px 18px 4px; }
-    header h1 { font-size: 17px; margin: 0; }
-    header p { margin: 2px 0 0; font-size: 12px; color: var(--sub); }
-    section { padding: 12px 18px; border-bottom: 1px solid var(--line); }
-    h2 { font-size: 12px; color: var(--sub); font-weight: 600; margin: 0 0 8px; letter-spacing: .04em; }
-
-    /* 出発地・目的地 */
-    .od { position: relative; display: grid; grid-template-columns: 1fr 36px; gap: 6px 8px; align-items: center; }
-    .field { position: relative; display: flex; align-items: center; border: 1px solid var(--line);
-             border-radius: 8px; background: #fff; }
-    .field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px #1a73e822; }
-    .field .dot { width: 26px; text-align: center; flex: none; font-size: 13px; }
-    .field input { flex: 1; border: 0; outline: 0; padding: 10px 4px; font-size: 15px; background: transparent; min-width: 0; }
-    .field .clear, .field .gps { border: 0; background: none; color: var(--sub); cursor: pointer; padding: 0 8px; font-size: 15px; }
-    .field .clear { visibility: hidden; }
-    .field.has .clear { visibility: visible; }
-    #swap { grid-column: 2; grid-row: 1 / span 2; height: 36px; border: 1px solid var(--line); border-radius: 50%;
-            background: #fff; cursor: pointer; font-size: 16px; color: var(--sub); }
-    #swap:hover { background: var(--bg); }
-    .hint { font-size: 12px; color: var(--sub); margin: 8px 0 0; }
-    #suggest { position: absolute; z-index: 1000; left: 0; right: 44px; background: #fff; border: 1px solid var(--line);
-               border-radius: 8px; box-shadow: 0 6px 20px #0002; list-style: none; margin: 0; padding: 4px 0; display: none; }
-    #suggest li { padding: 8px 12px; cursor: pointer; }
-    #suggest li.on, #suggest li:hover { background: var(--bg); }
-    #suggest .n { font-size: 14px; }
-    #suggest .s { font-size: 12px; color: var(--sub); }
-    #suggest .msg { color: var(--sub); font-size: 13px; cursor: default; }
-
-    /* 天候 */
-    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    .seg button { border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 4px; cursor: pointer;
-                  font-size: 13px; color: var(--ink); }
-    .seg button .ic { display: block; font-size: 22px; line-height: 1.2; }
-    .seg button[aria-pressed=true] { border-color: var(--accent); background: #e8f0fe; font-weight: 600; }
-    #wxnote { font-size: 12px; color: var(--sub); margin: 8px 0 0; min-height: 1.3em; }
-    #wxnote a { color: var(--accent); cursor: pointer; }
-
-    /* ルート候補 */
-    #routes .empty { font-size: 13px; color: var(--sub); }
-    .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
-            display: grid; grid-template-columns: 6px 1fr auto; gap: 4px 10px; }
-    .card:hover { background: var(--bg); }
-    .card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-    .card .bar { grid-row: 1 / span 3; border-radius: 3px; }
-    .card .name { font-weight: 600; font-size: 14px; }
-    .card .badge { font-size: 11px; background: var(--safe); color: #fff; border-radius: 4px; padding: 1px 6px; margin-left: 6px; font-weight: 600; white-space: nowrap; }
-    .card .time { font-size: 18px; font-weight: 700; text-align: right; }
-    .card .meta { font-size: 12px; color: var(--sub); }
-    .card .delta { font-size: 12px; text-align: right; }
-    .card .delta .good { color: var(--safe); font-weight: 600; }
-    .card .riskbar { grid-column: 2 / span 2; height: 6px; background: #eef1f4; border-radius: 3px; overflow: hidden; }
-    .card .riskbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--lv1), var(--lv3)); }
-    #status { font-size: 13px; color: var(--sub); }
-    #status.err { color: #c5221f; }
-
-    /* 危険区間 */
-    .toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
-    .legend { display: flex; gap: 12px; font-size: 12px; color: var(--sub); margin-top: 8px; flex-wrap: wrap; }
-    .legend span::before { content: ""; display: inline-block; width: 18px; height: 4px; border-radius: 2px;
-                           vertical-align: middle; margin-right: 4px; background: var(--c); }
-    #riskcount { font-size: 12px; color: var(--sub); margin-top: 6px; }
-    details { font-size: 12px; color: var(--sub); line-height: 1.6; }
-    details summary { cursor: pointer; color: var(--ink); font-size: 13px; }
-    footer { padding: 10px 18px 16px; font-size: 11px; color: var(--sub); margin-top: auto; }
-
-    .pin { width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff;
-           box-shadow: 0 1px 4px #0006; display: grid; place-items: center; }
-    .pin b { transform: rotate(45deg); color: #fff; font-size: 12px; }
-    .pin.o { background: #188038; } .pin.d { background: #c5221f; }
-    .pick { display: flex; gap: 6px; }
-    .pick button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
-
-    @media (max-width: 760px) {
-      body { flex-direction: column-reverse; }
-      #panel { width: 100%; height: 55vh; border-right: 0; border-top: 1px solid var(--line); }
-    }
-  </style>
 </head>
 <body>
-<div id="panel">
-  <header>
-    <h1>❄ 福井 雪道セーフルート</h1>
-    <p>事故の多い道を避けたルートを、天候に合わせて提案します（福井市内）</p>
-  </header>
+  <div id="map" aria-label="地図"></div>
 
-  <section>
-    <div class="od">
-      <div class="field" id="f-origin">
-        <span class="dot">🟢</span>
-        <input id="in-origin" placeholder="出発地（地名・住所・施設名）" autocomplete="off">
-        <button class="clear" data-k="origin" title="消す">✕</button>
-        <button class="gps" id="gps" title="現在地を出発地にする">◎</button>
+  <!-- 入力とルート一覧をまとめた1枚のパネル -->
+  <aside id="panel" aria-label="ルート検索">
+    <div class="progress" id="progress" hidden></div>
+
+    <form id="search" autocomplete="off" onsubmit="return false">
+      <div class="od">
+        <div class="rail" aria-hidden="true"><i class="dot-o"></i><i class="dots"></i><i class="dot-d"></i></div>
+        <div class="fields">
+          <div class="field" data-k="origin">
+            <input id="in-origin" type="text" placeholder="出発地" aria-label="出発地" enterkeyhint="next">
+            <button type="button" class="icon-btn locate" id="locate" title="現在地を出発地にする" aria-label="現在地を出発地にする">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>
+            </button>
+            <button type="button" class="icon-btn clear" data-k="origin" aria-label="出発地を消す">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+          <div class="field" data-k="dest">
+            <input id="in-dest" type="text" placeholder="目的地" aria-label="目的地" enterkeyhint="search">
+            <button type="button" class="icon-btn clear" data-k="dest" aria-label="目的地を消す">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+        </div>
+        <button type="button" class="icon-btn swap" id="swap" title="出発地と目的地を入れ替える" aria-label="出発地と目的地を入れ替える">
+          <svg viewBox="0 0 24 24"><path d="M8 4v15M8 4L4.5 7.5M8 4l3.5 3.5M16 20V5M16 20l-3.5-3.5M16 20l3.5-3.5"/></svg>
+        </button>
       </div>
-      <button id="swap" title="出発地と目的地を入れ替える">⇅</button>
-      <div class="field" id="f-dest">
-        <span class="dot">🔴</span>
-        <input id="in-dest" placeholder="目的地（地名・住所・施設名）" autocomplete="off">
-        <button class="clear" data-k="dest" title="消す">✕</button>
-      </div>
-      <ul id="suggest"></ul>
+      <ul id="suggest" role="listbox" hidden></ul>
+
+      <fieldset class="road">
+        <legend>路面</legend>
+        <div class="seg" role="radiogroup">
+          <label><input type="radio" name="cat" value="clear">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+            <span>乾燥</span></label>
+          <label><input type="radio" name="cat" value="rain">
+            <svg viewBox="0 0 24 24"><path d="M7 15a4.5 4.5 0 1 1 1-8.9A5.5 5.5 0 0 1 18.5 8 3.5 3.5 0 0 1 18 15z"/><path d="M8 18.5l-1 2M12 18.5l-1 2M16 18.5l-1 2"/></svg>
+            <span>雨</span></label>
+          <label><input type="radio" name="cat" value="snow">
+            <svg viewBox="0 0 24 24"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M3.8 16.8l16.4-9.6M9.5 4l2.5 2 2.5-2M9.5 20l2.5-2 2.5 2"/></svg>
+            <span>雪・凍結</span></label>
+        </div>
+        <p class="wx" id="wx" aria-live="polite"></p>
+      </fieldset>
+    </form>
+
+    <section id="results" aria-live="polite">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <p class="hint" id="hint">地図をクリックしても地点を指定できます</p>
+      <ol id="routes"></ol>
+      <p class="msg" id="msg" hidden></p>
+      <footer class="links">
+      <button type="button" class="text-btn" id="share" hidden>
+        <svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+        リンクをコピー</button>
+        <button type="button" class="text-btn" id="about-open">危険度の決め方</button>
+      </footer>
+    </section>
+  </aside>
+
+  <!-- 地図の右上：危険区間の表示切り替え -->
+  <div id="layer-ctl">
+    <button type="button" class="chip" id="risk-toggle" aria-pressed="true">事故の多い道</button>
+    <div class="legend" id="legend">
+      <span><i style="--c: var(--lv1)"></i>注意</span>
+      <span><i style="--c: var(--lv2)"></i>危険</span>
+      <span><i style="--c: var(--lv3)"></i>非常に危険</span>
+      <small id="risk-count"></small>
     </div>
-    <p class="hint">地図をクリックしても指定できます。ピンはドラッグで動かせます。</p>
-  </section>
+  </div>
 
-  <section>
-    <h2>道路の状態</h2>
-    <div class="seg" id="wx">
-      <button data-cat="clear" aria-pressed="false"><span class="ic">☀️</span>晴れ・曇り</button>
-      <button data-cat="rain" aria-pressed="false"><span class="ic">☔</span>雨</button>
-      <button data-cat="snow" aria-pressed="false"><span class="ic">❄️</span>雪・凍結</button>
-    </div>
-    <p id="wxnote">今の天気を取得中…</p>
-  </section>
+  <div class="toast" id="toast" role="status" hidden></div>
 
-  <section id="routes">
-    <h2>ルート候補</h2>
-    <div id="cards"><p class="empty">出発地と目的地を入れると、所要時間と危険度を比べた候補が出ます。</p></div>
-    <div id="status"></div>
-  </section>
+  <dialog id="about">
+    <form method="dialog"><button class="icon-btn close" aria-label="閉じる"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+    <h2>危険度の決め方</h2>
+    <p>2021〜2024年に福井市内で起きた人身事故を、30m以内の道路区間に割り当てています。危険度は「その路面状態の日に、1日あたり何件起きたか」を年に換算した値です。</p>
+    <table>
+      <tr><th>乾燥</th><td>天候に関係なく起きた事故（元々危ない道）</td></tr>
+      <tr><th>雨</th><td>乾燥 ＋ 路面が濡れていたときの事故</td></tr>
+      <tr><th>雪・凍結</th><td>雨 ＋ 路面が凍結・積雪していたときの事故</td></tr>
+    </table>
+    <p>足し算なので、雪の日はどの道も乾燥の日以上に危険になります。雪の日は年に数十日しかないため、雪の日の事故1件は重く数えます。</p>
+    <h3>ルートの選び方</h3>
+    <p>「距離 ＋ α × 1000m × 危険度」が最小になる道を、α を12段階に変えてダイクストラ法で探します。集まった候補のうち、所要時間でも危険度でも他に負けているものを外し（パレート最適）、最速・最も安全と、少しの遠回りで危険が大きく減るものを最大4本表示します。</p>
+    <p>路面は、開いたときの福井市の天気（Open-Meteo の予報値）から自動で選びます。</p>
+    <p class="fine">所要時間は道路の種類から推定した値で、渋滞や積雪による速度低下は含みません。事故データは人身事故のみです。</p>
+    <p class="fine">出典：警察庁「交通事故統計情報のオープンデータ」を加工して作成 / Open-Meteo（CC BY 4.0）/ 国土地理院 / Photon / © OpenStreetMap contributors（ODbL）<br>
+      <a href="https://hb249113-collab.github.io/web-/%E6%A7%8B%E6%88%90%E3%81%A8%E3%82%BB%E3%83%83%E3%83%88%E3%82%A2%E3%83%83%E3%83%97%E8%A7%A3%E8%AA%AC.pdf" target="_blank" rel="noopener">構成とセットアップの解説（PDF）</a></p>
+  </dialog>
 
-  <section>
-    <label class="toggle"><input type="checkbox" id="showRisk" checked> 事故の多い道路を地図に表示</label>
-    <div class="legend">
-      <span style="--c: var(--lv1)">注意</span>
-      <span style="--c: var(--lv2)">危険</span>
-      <span style="--c: var(--lv3)">非常に危険</span>
-    </div>
-    <div id="riskcount"></div>
-  </section>
-
-  <section>
-    <details>
-      <summary>危険度の決め方</summary>
-      <p>過去4年間（2021〜2024年）の福井市内の人身事故を、近くの道路区間に割り当てています。
-        危険度は、その条件の日に1日あたり何件の事故が起きたかを年に換算した値です。</p>
-      <p><b>晴れ</b> = 天候に関係ない事故（元々危ない道）<br>
-        <b>雨</b> = 晴れ ＋ 路面が濡れていたときの事故<br>
-        <b>雪・凍結</b> = 雨 ＋ 路面が凍結・積雪していたときの事故</p>
-      <p>このように足し算するので、雪の日はどの道でも晴れの日以上に危険になります。雪の日は年に数十日しかないため、雪の日の事故1件は重く数えられます。</p>
-      <p>候補ルートは「距離 ＋ 遠回り許容量 × 危険度」が最小になる道をダイクストラ法で探しています。遠回り許容量は、危険度1あたり 最短 = 0m、バランス = 200m、安全優先 = 2km です。</p>
-    </details>
-  </section>
-
-  <footer>出典：警察庁 交通事故統計オープンデータ / Open-Meteo / 国土地理院 / Photon / © OpenStreetMap contributors</footer>
-</div>
-<div id="map"></div>
-
-<script>
-const BOUNDS = {{ bounds | tojson }};   // [south, west, north, east]
-const $ = (s) => document.querySelector(s);
-const LV_COLOR = { 1: "#f6b26b", 2: "#e8590c", 3: "#b0001e" };
-const ROUTE_COLOR = { fast: "#5f6b7a", balance: "#1a73e8", safe: "#188038" };
-
-const state = { origin: null, dest: null, cat: null, autoCat: null, routes: [], sel: null };
-
-// ---------- 地図 ----------
-const map = L.map("map", { zoomControl: false }).fitBounds([[BOUNDS[0], BOUNDS[1]], [BOUNDS[2], BOUNDS[3]]]);
-L.control.zoom({ position: "bottomright" }).addTo(map);
-L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
-map.setView([36.062, 136.222], 13);
-
-map.createPane("risk").style.zIndex = 410;
-map.createPane("routes").style.zIndex = 420;
-const riskLayer = L.layerGroup().addTo(map);
-const routeLayer = L.layerGroup().addTo(map);
-const spotLayer = L.layerGroup().addTo(map);
-
-const pinIcon = (cls, ch) => L.divIcon({ className: "", html: `<div class="pin ${cls}"><b>${ch}</b></div>`,
-  iconSize: [28, 28], iconAnchor: [14, 30] });
-const markers = {
-  origin: L.marker([0, 0], { icon: pinIcon("o", "出"), draggable: true }),
-  dest: L.marker([0, 0], { icon: pinIcon("d", "着"), draggable: true }),
-};
-for (const k of ["origin", "dest"]) {
-  markers[k].on("dragend", async (e) => {
-    const { lat, lng } = e.target.getLatLng();
-    setPoint(k, [lat, lng], null);
-  });
-}
-
-// ---------- 出発地・目的地 ----------
-const inputs = { origin: $("#in-origin"), dest: $("#in-dest") };
-
-async function setPoint(k, latlng, name, { pan = false } = {}) {
-  state[k] = latlng;
-  if (latlng) {
-    markers[k].setLatLng(latlng).addTo(map);
-    inputs[k].value = name || "…";
-    if (!name) reverseName(k, latlng);
-  } else {
-    map.removeLayer(markers[k]);
-    inputs[k].value = "";
-  }
-  $(`#f-${k}`).classList.toggle("has", !!latlng);
-  if (pan && latlng) {
-    if (state.origin && state.dest) map.fitBounds([state.origin, state.dest], { padding: [60, 60] });
-    else map.setView(latlng, Math.max(map.getZoom(), 15));
-  }
-  updateRoutes();
-}
-
-async function reverseName(k, latlng) {
-  const r = await fetch(`/api/reverse?lat=${latlng[0]}&lon=${latlng[1]}`).then(r => r.json()).catch(() => null);
-  if (r && state[k] === latlng) inputs[k].value = r.name;
-}
-
-map.on("click", (e) => {
-  const p = [e.latlng.lat, e.latlng.lng];
-  if (!state.origin) return setPoint("origin", p, null);
-  if (!state.dest) return setPoint("dest", p, null);
-  // 両方決まっているときは、どちらにするか聞く
-  const box = document.createElement("div");
-  box.className = "pick";
-  for (const [k, label] of [["origin", "ここを出発地に"], ["dest", "ここを目的地に"]]) {
-    const b = document.createElement("button");
-    b.textContent = label;
-    b.onclick = () => { map.closePopup(); setPoint(k, p, null); };
-    box.appendChild(b);
-  }
-  L.popup({ closeButton: false }).setLatLng(e.latlng).setContent(box).openOn(map);
-});
-
-$("#swap").onclick = () => {
-  const o = [state.origin, inputs.origin.value], d = [state.dest, inputs.dest.value];
-  state.origin = null; state.dest = null;
-  setPointSilently("origin", ...d); setPointSilently("dest", ...o);
-  updateRoutes();
-};
-function setPointSilently(k, latlng, name) {
-  state[k] = latlng;
-  if (latlng) markers[k].setLatLng(latlng).addTo(map); else map.removeLayer(markers[k]);
-  inputs[k].value = latlng ? name : "";
-  $(`#f-${k}`).classList.toggle("has", !!latlng);
-}
-document.querySelectorAll(".clear").forEach(b => b.onclick = () => { setPoint(b.dataset.k, null); inputs[b.dataset.k].focus(); });
-
-$("#gps").onclick = () => {
-  if (!navigator.geolocation) return showStatus("このブラウザは現在地に対応していません", true);
-  inputs.origin.value = "現在地を取得中…";
-  navigator.geolocation.getCurrentPosition(
-    (p) => setPoint("origin", [p.coords.latitude, p.coords.longitude], "現在地", { pan: true }),
-    () => { inputs.origin.value = state.origin ? inputs.origin.value : ""; showStatus("現在地を取得できませんでした", true); },
-    { enableHighAccuracy: true, timeout: 8000 });
-};
-
-// ---------- 検索候補 ----------
-const sug = $("#suggest");
-let sugFor = null, sugItems = [], sugIdx = -1, sugTimer = null, sugSeq = 0;
-
-function placeSuggest(k) {
-  const f = $(`#f-${k}`);
-  sug.style.top = (f.offsetTop + f.offsetHeight + 4) + "px";
-}
-function hideSuggest() { sug.style.display = "none"; sugItems = []; sugIdx = -1; }
-function renderSuggest(msg) {
-  sug.innerHTML = "";
-  if (msg) {
-    const li = document.createElement("li"); li.className = "msg"; li.textContent = msg; sug.appendChild(li);
-  }
-  sugItems.forEach((x, i) => {
-    const li = document.createElement("li");
-    if (i === sugIdx) li.className = "on";
-    const n = document.createElement("div"); n.className = "n"; n.textContent = x.name;
-    const s = document.createElement("div"); s.className = "s"; s.textContent = x.sub;
-    li.append(n, s);
-    li.onmousedown = (e) => { e.preventDefault(); choose(i); };
-    sug.appendChild(li);
-  });
-  placeSuggest(sugFor);
-  sug.style.display = (msg || sugItems.length) ? "block" : "none";
-}
-function choose(i) {
-  const x = sugItems[i]; if (!x) return;
-  const k = sugFor;
-  hideSuggest();
-  inputs[k].blur();
-  setPoint(k, [x.lat, x.lon], x.name, { pan: true });
-  if (k === "origin" && !state.dest) inputs.dest.focus();
-}
-for (const k of ["origin", "dest"]) {
-  const el = inputs[k];
-  el.addEventListener("focus", () => { sugFor = k; el.select(); });
-  el.addEventListener("blur", () => setTimeout(hideSuggest, 100));
-  el.addEventListener("input", () => {
-    sugFor = k;
-    clearTimeout(sugTimer);
-    const q = el.value.trim();
-    if (q.length < 2) return hideSuggest();
-    sugTimer = setTimeout(async () => {
-      const seq = ++sugSeq;
-      sugItems = []; renderSuggest("検索中…");
-      const r = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => ({ error: "検索できませんでした" }));
-      if (seq !== sugSeq) return;
-      sugItems = r.results || []; sugIdx = sugItems.length ? 0 : -1;
-      renderSuggest(r.error || (sugItems.length ? null : "福井市内で見つかりません。地図をクリックして指定できます"));
-    }, 250);
-  });
-  el.addEventListener("keydown", (e) => {
-    if (!sugItems.length) return;
-    if (e.key === "ArrowDown") { sugIdx = (sugIdx + 1) % sugItems.length; renderSuggest(); e.preventDefault(); }
-    else if (e.key === "ArrowUp") { sugIdx = (sugIdx - 1 + sugItems.length) % sugItems.length; renderSuggest(); e.preventDefault(); }
-    else if (e.key === "Enter") { choose(Math.max(sugIdx, 0)); e.preventDefault(); }
-    else if (e.key === "Escape") hideSuggest();
-  });
-}
-
-// ---------- 天候 ----------
-const CAT_NAME = { clear: "晴れ・曇り", rain: "雨", snow: "雪・凍結" };
-function setCat(cat, auto = false) {
-  state.cat = cat;
-  document.querySelectorAll("#wx button").forEach(b => b.setAttribute("aria-pressed", b.dataset.cat === cat));
-  renderWxNote(auto);
-  drawRisk();
-  updateRoutes();
-}
-function renderWxNote(auto) {
-  const a = state.autoCat;
-  const note = $("#wxnote");
-  if (!a) { note.textContent = "今の天気を取得できなかったため、手動で選んでください"; return; }
-  const now = `今の福井市：${CAT_NAME[a.cat]}（${a.reason}・${Math.round(a.temp)}℃）`;
-  if (state.cat === a.cat) note.textContent = `${now}に合わせています`;
-  else {
-    note.innerHTML = "";
-    note.append(`${now}。 `);
-    const link = document.createElement("a"); link.textContent = "今の天気に戻す";
-    link.onclick = () => setCat(a.cat, true);
-    note.append(link);
-  }
-}
-document.querySelectorAll("#wx button").forEach(b => b.onclick = () => setCat(b.dataset.cat));
-
-// ---------- 危険区間 ----------
-let riskSeq = 0;
-async function drawRisk() {
-  const seq = ++riskSeq;
-  const cat = state.cat;
-  const data = await fetch(`/api/risk?cat=${cat}`).then(r => r.json());
-  if (seq !== riskSeq) return;
-  riskLayer.clearLayers();
-  const lines = data.segments.sort((a, b) => a.level - b.level);
-  for (const d of lines) {
-    L.polyline(d.coords, { pane: "risk", color: LV_COLOR[d.level], weight: 2 + 2 * d.level,
-      opacity: 0.45 + 0.15 * d.level, interactive: false }).addTo(riskLayer);
-  }
-  const c = data.counts;
-  $("#riskcount").textContent =
-    `${CAT_NAME[cat]}の日：非常に危険 ${c[3]}区間 / 危険 ${c[2]}区間 / 注意 ${c[1]}区間`;
-}
-$("#showRisk").onchange = (e) => e.target.checked ? riskLayer.addTo(map) : map.removeLayer(riskLayer);
-
-// ---------- ルート ----------
-let routeSeq = 0;
-function showStatus(msg, err = false) { const s = $("#status"); s.textContent = msg || ""; s.className = err ? "err" : ""; }
-
-async function updateRoutes() {
-  routeLayer.clearLayers(); spotLayer.clearLayers();
-  if (!state.origin || !state.dest || !state.cat) {
-    state.routes = [];
-    $("#cards").innerHTML = '<p class="empty">出発地と目的地を入れると、所要時間と危険度を比べた候補が出ます。</p>';
-    return;
-  }
-  const seq = ++routeSeq;
-  showStatus("ルートを計算中…");
-  const res = await fetch("/api/routes", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ origin: state.origin, dest: state.dest, cat: state.cat }),
-  }).catch(() => null);
-  if (seq !== routeSeq) return;
-  const r = res ? await res.json() : { error: "サーバーに接続できません" };
-  if (!res || !res.ok) { $("#cards").innerHTML = ""; return showStatus(r.error, true); }
-  showStatus("");
-  state.routes = r.routes;
-  const rec = recommend(r.routes);
-  const keep = r.routes.find(x => x.id === state.sel);
-  state.sel = (keep || rec).id;
-  state.rec = rec.id;
-  renderRoutes();
-  map.fitBounds(L.latLngBounds(r.routes.flatMap(x => x.coords)), { padding: [40, 40] });
-}
-
-// おすすめ：遠回りが「3分 または 最短の20%」以内で、危険度を最も減らせる候補
-function recommend(routes) {
-  const base = routes[0];
-  const limit = Math.max(3, base.duration_min * 0.2);
-  return routes.filter(x => x.extra_min <= limit)
-               .sort((a, b) => a.risk - b.risk || a.duration_min - b.duration_min)[0] || base;
-}
-
-function renderRoutes() {
-  routeLayer.clearLayers(); spotLayer.clearLayers();
-  const maxRisk = Math.max(...state.routes.map(x => x.risk), 1e-9);
-  const cards = $("#cards"); cards.innerHTML = "";
-  // 選択していないルートを先に描き、選んだルートを上に重ねる
-  const order = [...state.routes].sort((a, b) => (a.id === state.sel) - (b.id === state.sel));
-  for (const x of order) {
-    const on = x.id === state.sel;
-    if (on) L.polyline(x.coords, { pane: "routes", color: "#fff", weight: 11, opacity: 0.9 }).addTo(routeLayer);
-    L.polyline(x.coords, { pane: "routes", color: on ? ROUTE_COLOR[x.id] : "#8796a5",
-      weight: on ? 7 : 5, opacity: on ? 1 : 0.7 })
-      .on("click", () => { state.sel = x.id; renderRoutes(); })
-      .bindTooltip(`${x.labels.join("・")}：${x.duration_min}分`, { sticky: true })
-      .addTo(routeLayer);
-  }
-  const selected = state.routes.find(x => x.id === state.sel);
-  for (const s of selected.spots) {
-    L.circleMarker(s.at, { pane: "routes", radius: 7, color: "#fff", weight: 2, fillColor: LV_COLOR[s.level], fillOpacity: 1 })
-      .bindTooltip(`${s.level === 3 ? "非常に危険" : "危険"}：この区間で過去4年に事故 ${s.n} 件`).addTo(spotLayer);
-  }
-  for (const x of state.routes) {
-    const card = document.createElement("div");
-    card.className = "card" + (x.id === state.sel ? " sel" : "");
-    card.onclick = () => { state.sel = x.id; renderRoutes(); };
-    const delta = x === state.routes[0]
-      ? `<span>基準</span>`
-      : `+${x.extra_min}分 / <span class="good">危険度 −${x.risk_cut_pct}%</span>`;
-    card.innerHTML = `
-      <div class="bar" style="background:${ROUTE_COLOR[x.id]}"></div>
-      <div class="name">${x.labels.join("・")}${x.id === state.rec ? '<span class="badge">おすすめ</span>' : ""}</div>
-      <div class="time">${x.duration_min}<small style="font-size:12px;font-weight:400"> 分</small></div>
-      <div class="meta">${x.distance_km} km ・ 危険箇所 ${x.spots.length} か所</div>
-      <div class="delta">${delta}</div>
-      <div class="riskbar" title="危険度 ${x.risk}"><i style="width:${Math.max(2, 100 * x.risk / maxRisk)}%"></i></div>`;
-    cards.appendChild(card);
-  }
-}
-
-// ---------- 起動 ----------
-(async () => {
-  const w = await fetch("/api/weather_now").then(r => r.ok ? r.json() : null).catch(() => null);
-  state.autoCat = w;
-  setCat(w ? w.cat : "snow", !!w);
-  inputs.origin.focus();
-})();
-</script>
+  <script type="module">
+    import { api } from "./static/api_server.js";
+    import { start } from "./static/ui.js";
+    start(api);
+  </script>
 </body>
 </html>

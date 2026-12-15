@@ -4,9 +4,9 @@
 #
 # サイズを小さくするため、値は整数に丸めて列ごとの配列で持つ。
 #   座標      : 度 × 1e5（約1m精度）
-#   長さ      : m × 10
-#   所要時間  : 秒 × 10
-#   危険度    : × 1000
+#   長さ      : m × 100
+#   所要時間  : 秒 × 100
+#   危険度    : × 1,000,000（経路の選び方が Flask 版と変わらない精度）
 # 対向車線は同じ形状なので、形状（geoms）は1本だけ持ち、辺からは番号と向きで参照する。
 import json
 from pathlib import Path
@@ -39,11 +39,11 @@ for (u, v, k), row in edges.iterrows():
         g = gidx[key] = len(geoms)
         geoms.append([c for xy in coords for c in xy])
     out["u"].append(nidx[u]); out["v"].append(nidx[v])
-    out["len"].append(round(row["length"] * 10))
-    out["tt"].append(round(row["travel_time"] * 10))
-    out["rc"].append(round(row["risk_clear"] * 1000))
-    out["rr"].append(round(row["risk_rain"] * 1000))
-    out["rs"].append(round(row["risk_snow"] * 1000))
+    out["len"].append(round(row["length"] * 100))
+    out["tt"].append(round(row["travel_time"] * 100))
+    out["rc"].append(round(row["risk_clear"] * 1_000_000))
+    out["rr"].append(round(row["risk_rain"] * 1_000_000))
+    out["rs"].append(round(row["risk_snow"] * 1_000_000))
     out["n"].append(int(row["n_acc"]))
     out["g"].append(g)
 
