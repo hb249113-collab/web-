@@ -16,11 +16,17 @@ const MAX_SHOWN = 4;
 const LEVELS = [[1.0, 3], [0.45, 2], [0.0, 1]];   // [しきい値, レベル]
 const MAX_SNAP_M = 400;
 
+// 外部サービスが応答しないときに、いつまでも待たないようにする
+const get = (url, ms = 8000) => fetch(url, { signal: AbortSignal.timeout(ms) })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+// engine.js?v=xxxx の版番号を graph.json にも付けて、古いキャッシュと混ざらないようにする
+const DATA_URL = new URL("data/graph.json" + new URL(import.meta.url).search, import.meta.url);
+
 let G = null;   // 読み込んだグラフ
 let ADJ = null; // ノードごとの出ていく辺の番号
 
-export async function load(url = "data/graph.json") {
-  const d = await fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+export async function load(url = DATA_URL) {
+  const d = await get(url, 60000);
   const E = d.edges, n = d.nodes.length / 2, m = E.u.length;
   // 隣接リスト（CSR 形式）：ノード i の辺は ADJ.idx[ADJ.start[i] .. ADJ.start[i+1]]
   const start = new Int32Array(n + 1);
@@ -207,15 +213,15 @@ export const api = {
     const [S, W, N, E] = G.bounds, m = 0.01;
     const inB = (lat, lon) => S - m <= lat && lat <= N + m && W - m <= lon && lon <= E + m;
     const results = [];
-    const photon = fetch(`https://photon.komoot.io/api/?${new URLSearchParams({
+    const photon = get(`https://photon.komoot.io/api/?${new URLSearchParams({
       q, limit: 10, lang: "default", lat: (S + N) / 2, lon: (W + E) / 2, bbox: `${W},${S},${E},${N}` })}`)
-      .then(r => r.json()).then(j => j.features.map(f => {
+      .then(j => j.features.map(f => {
         const p = f.properties, [lon, lat] = f.geometry.coordinates;
         const sub = [p.city, p.locality || p.district, p.name ? p.street : null].filter(Boolean).join(" ");
         return { name: p.name || p.street || "", sub, lat, lon };
       }));
-    const gsi = fetch(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`)
-      .then(r => r.json()).then(j => j.slice(0, 30).map(f => ({
+    const gsi = get(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`)
+      .then(j => j.slice(0, 30).map(f => ({
         name: f.properties.title.replace(/^福井県(?=福井市)/, ""), sub: "住所",
         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] })));
     const settled = await Promise.allSettled([photon, gsi]);
@@ -232,7 +238,7 @@ export const api = {
 
   async reverse(lat, lon) {
     try {
-      const j = await fetch(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${lat}&lon=${lon}`).then(r => r.json());
+      const j = await get(`https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress?lat=${lat}&lon=${lon}`, 5000);
       const name = j.results && j.results.lv01Nm;
       if (name && name !== "－") return { name: `${name}付近` };
     } catch (e) { /* 町名が取れなければ座標を出す */ }
@@ -241,10 +247,9 @@ export const api = {
 
   // app/weather_now.py と同じ判定
   async weatherNow(lat = 36.06, lon = 136.22) {
-    const j = await fetch("https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({
+    const j = await get("https://api.open-meteo.com/v1/forecast?" + new URLSearchParams({
       latitude: lat, longitude: lon, timezone: "Asia/Tokyo", forecast_days: 1,
-      current: "weather_code,temperature_2m,precipitation,snowfall", hourly: "snow_depth" }))
-      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      current: "weather_code,temperature_2m,precipitation,snowfall", hourly: "snow_depth" }), 6000);
     const cur = j.current, code = cur.weather_code;
     const depth = Math.max(0, ...j.hourly.snow_depth.map(d => d || 0));   // 今日の最大積雪（m）
     const snowy = [71, 73, 75, 77, 85, 86].includes(code) || (cur.snowfall || 0) > 0 || depth >= 0.01;

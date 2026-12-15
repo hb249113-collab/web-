@@ -346,11 +346,16 @@ export async function start(api) {
   // ---------- 起動 ----------
   progress(true);
   const fromHash = readHash();
-  const [, weather] = await Promise.all([
-    api.load().catch(() => null),
-    api.weatherNow().catch(() => null),
+  const timeout = (ms) => new Promise((resolve) => setTimeout(() => resolve(null), ms));
+  const [loaded, weather] = await Promise.all([
+    api.load().then(() => true, () => false),
+    Promise.race([api.weatherNow().catch(() => null), timeout(6000)]),   // 天気は待ちすぎない
   ]);
   progress(false);
+  if (!loaded) {
+    showMsg("道路データを読み込めませんでした。通信状態を確かめて、ページを再読み込みしてください");
+    return;
+  }
   state.weather = weather;
   state.origin = fromHash.origin; state.dest = fromHash.dest;
   renderPoint("origin"); renderPoint("dest");
