@@ -1,0 +1,7 @@
+.venv/
+data/raw/
+.env
+__pycache__/
+cache/
+data/processed/fukui_drive.graphml
+.DS_Store

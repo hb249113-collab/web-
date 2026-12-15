@@ -1,0 +1,9 @@
+pandas
+numpy
+scipy
+requests
+python-dotenv
+flask
+osmnx
+networkx
+scikit-learn
