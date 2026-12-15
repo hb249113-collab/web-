@@ -74,3 +74,9 @@ python scripts/06_build_static_html.py  # 画面（app/templates/index.html）�
 （`index.html` をダブルクリックで開くと、データを読み込めず動かない）。
 
 公開ページには `noindex` を付けて検索エンジンに載らないようにしているが、URL を知っていれば誰でも見られる。
+
+## データの出典とライセンス
+
+- 道路網データ（`data/processed/fukui_risk.graphml`、`docs/data/graph.json`）は © OpenStreetMap contributors のデータから作成しており、[Open Database License（ODbL）](https://opendatacommons.org/licenses/odbl/) の下で提供します。
+- 事故データ（`data/processed/accidents_*.csv` と、それをもとにした危険度）は、警察庁「[交通事故統計情報のオープンデータ](https://www.npa.go.jp/publications/statistics/koutsuu/opendata/index_opendata.html)」を加工して作成したものです。
+- 気象データ（`data/processed/weather_daily.csv`）は [Open-Meteo](https://open-meteo.com/) のデータ（CC BY 4.0）を加工して作成したものです。
