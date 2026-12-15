@@ -188,7 +188,7 @@ export async function start(api) {
   function renderWeather() {
     const w = state.weather, box = $("#wx");
     box.replaceChildren();
-    if (!w) { box.textContent = state.manual ? "" : "今の天気を取得できなかったため、手動で選んでください"; return; }
+    if (!w) { box.textContent = "今の天気を取得できませんでした。路面を選んでください"; return; }
     const now = `今の福井市：${weatherName(w.weather_code)} ${Math.round(w.temp_c)}℃${w.snow_depth_cm > 0 ? `・積雪 ${w.snow_depth_cm}cm` : ""}`;
     if (!state.manual || state.cat === w.cat) { box.textContent = `${now}（自動で選択）`; return; }
     const back = el("button", null, "自動に戻す"); back.type = "button";
